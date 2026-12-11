@@ -2,7 +2,6 @@ import { PrismaClient } from '@prisma/client';
 import './env.js';
 
 declare global {
-  // eslint-disable-next-line no-var
   var __coreshiftPrisma: PrismaClient | undefined;
 }
 
@@ -17,9 +16,9 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 /**
- * Safely convert a BigInt paisa value to a JS number for JSON responses.
- * Exact up to Number.MAX_SAFE_INTEGER (~90 lakh crore INR).
+ * Serialize a BigInt paisa value as an exact decimal string for JSON responses.
+ * Prevents IEEE-754 precision loss for arbitrarily large monetary balances.
  */
-export function paiseToNumber(value: bigint): number {
-  return Number(value);
+export function serializePaise(value: bigint): string {
+  return value.toString();
 }

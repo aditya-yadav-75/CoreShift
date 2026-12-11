@@ -141,8 +141,8 @@ export interface BatchSummary {
   authorizedVarianceCount: number;
   mismatchCount: number;
   matchRatePercent: number;
-  totalLegacyPaise: number;
-  totalModernPaise: number;
+  totalLegacyPaise: string;
+  totalModernPaise: string;
   triggeredBy: string;
   createdAt: string;
 }
@@ -157,17 +157,17 @@ export interface ReconciliationRow {
   boundaryNote: string | null;
   productCode: string;
   productName: string;
-  principalPaise: number;
+  principalPaise: string;
   principalFormatted: string;
-  legacyInterestPaise: number;
-  modernInterestPaise: number;
-  legacyPenaltyPaise: number;
-  modernPenaltyPaise: number;
-  legacyEodPaise: number;
-  modernEodPaise: number;
-  diffInterestPaise: number;
-  diffPenaltyPaise: number;
-  diffEodPaise: number;
+  legacyInterestPaise: string;
+  modernInterestPaise: string;
+  legacyPenaltyPaise: string;
+  modernPenaltyPaise: string;
+  legacyEodPaise: string;
+  modernEodPaise: string;
+  diffInterestPaise: string;
+  diffPenaltyPaise: string;
+  diffEodPaise: string;
   legacyEodFormatted: string;
   modernEodFormatted: string;
   diffEodFormatted: string;
@@ -178,7 +178,7 @@ export interface ReconciliationRow {
 }
 
 export interface BatchDetail extends BatchSummary {
-  totalDiffPaise: number;
+  totalDiffPaise: string;
   totalLegacyFormatted: string;
   totalModernFormatted: string;
   totalDiffFormatted: string;
@@ -196,9 +196,9 @@ export interface BankingProduct {
   quirkCount: number;
   annualRateBps: number;
   annualRatePercent: string;
-  minBalancePaise: number;
+  minBalancePaise: string;
   minBalanceFormatted: string;
-  penaltyAmountPaise: number;
+  penaltyAmountPaise: string;
   penaltyAmountFormatted: string;
   penaltyRuleCode: string;
   roundingPolicy: string;
@@ -214,7 +214,7 @@ export interface SyntheticAccount {
   productName: string;
   annualRateBps: number;
   holderLabel: string;
-  principalPaise: number;
+  principalPaise: string;
   principalFormatted: string;
   accrualDays: number;
   status: string;

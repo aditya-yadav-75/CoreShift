@@ -50,7 +50,7 @@ export function divideWithRounding(
 
 /**
  * Computes simple interest in integer paise:
- * floor/round( principalPaise * annualRateBps * days / (dayBasis * 10000) )
+ * round( principalPaise * annualRateBps * days / (dayBasis * 10000) )
  * where 100 bps = 1.00% per annum.
  */
 export function computeInterestPaise(
@@ -69,14 +69,34 @@ export function computeInterestPaise(
 }
 
 /**
+ * Parse a decimal rupee string (e.g. "2934.60" or "-4500.05") into exact BigInt paise
+ * without using floating-point multiplication.
+ */
+export function parseRupeesToPaise(raw: string): bigint {
+  const trimmed = raw.trim();
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(trimmed);
+  if (!match) {
+    throw new Error('Invalid INR amount format.');
+  }
+  const sign = match[1] === '-' ? -1n : 1n;
+  const rupees = BigInt(match[2] ?? '0');
+  const paiseStr = (match[3] ?? '').padEnd(2, '0');
+  const paise = BigInt(paiseStr);
+  return sign * (rupees * 100n + paise);
+}
+
+/**
  * Format integer paise into Indian Rupee notation without floats.
  */
-export function formatPaiseINR(paise: bigint): string {
+export function formatPaiseINR(
+  paise: bigint,
+  locale: 'en-IN' | 'en-US' = 'en-IN'
+): string {
   const neg = paise < 0n;
   const abs = neg ? -paise : paise;
   const rupees = abs / 100n;
   const remPaise = abs % 100n;
-  const rupeeFormatted = rupees.toLocaleString('en-IN');
+  const rupeeFormatted = new Intl.NumberFormat(locale).format(rupees);
   const paiseStr = remPaise.toString().padStart(2, '0');
   return `${neg ? '-' : ''}₹${rupeeFormatted}.${paiseStr}`;
 }

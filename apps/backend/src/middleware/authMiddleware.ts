@@ -94,3 +94,25 @@ export async function requireAuth(
     next(err);
   }
 }
+
+export function requireRole(...allowedRoles: string[]) {
+  return (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): void => {
+    if (!req.user) {
+      res.status(401).json({
+        error: 'Authentication required. Please sign in to continue.',
+      });
+      return;
+    }
+    if (!allowedRoles.includes(req.user.role)) {
+      res.status(403).json({
+        error: 'Forbidden: your role does not have permission for this action.',
+      });
+      return;
+    }
+    next();
+  };
+}

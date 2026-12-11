@@ -1,21 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { ResolvedTheme, ThemePreference } from '../types';
-
-const THEME_STORAGE_KEY = 'coreshift_theme';
+import { resolveThemeValue, THEME_STORAGE_KEY } from '../utils/theme';
 
 function getSystemIsDark(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
-function resolveThemeValue(pref: ThemePreference): ResolvedTheme {
-  if (pref === 'dark') return 'dark';
-  if (pref === 'light') return 'light';
-  return getSystemIsDark() ? 'dark' : 'light';
-}
-
 function applyThemeToDom(pref: ThemePreference): ResolvedTheme {
-  const resolved = resolveThemeValue(pref);
+  const resolved = resolveThemeValue(pref, getSystemIsDark());
   document.documentElement.dataset.theme = resolved;
   document.documentElement.dataset.themePref = pref;
   document.documentElement.style.colorScheme = resolved;
@@ -58,7 +51,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    setResolvedTheme(applyThemeToDom(themePreference));
     if (!window.matchMedia) return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = () => {

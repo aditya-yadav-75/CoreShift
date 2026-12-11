@@ -3,14 +3,17 @@ import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import type { AuthenticatedRequest } from '../middleware/authMiddleware.js';
+import { clearLoginAttempts } from '../middleware/rateLimitMiddleware.js';
 import { ensureUserSettings } from '../services/notificationService.js';
-import { env } from '../utils/env.js';
 import { prisma } from '../utils/prisma.js';
 import {
   CSRF_COOKIE_NAME,
   SESSION_COOKIE_NAME,
   createSessionToken,
   generateCsrfToken,
+  getClearCookieOptions,
+  getCsrfCookieOptions,
+  getSessionCookieOptions,
   verifySessionToken,
 } from '../utils/session.js';
 
@@ -59,34 +62,21 @@ export async function login(
         id: sessionId,
         userId: user.id,
         userAgent: String(req.headers['user-agent'] ?? 'CoreShift Client').slice(0, 200),
-        ipAddress: String(req.ip ?? '127.0.0.1').slice(0, 64),
+        ipAddress: String(req.ip || 'unknown').slice(0, 64),
         expiresAt,
       },
     });
 
     const settings = await ensureUserSettings(user.id);
     const csrfToken = generateCsrfToken();
+    clearLoginAttempts(req);
 
     const maxAgeMs = parsed.rememberMe
       ? 7 * 24 * 60 * 60 * 1000
       : 8 * 60 * 60 * 1000;
-    const isProd = env.nodeEnv === 'production';
 
-    res.cookie(SESSION_COOKIE_NAME, sessionToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isProd,
-      path: '/',
-      maxAge: maxAgeMs,
-    });
-
-    res.cookie(CSRF_COOKIE_NAME, csrfToken, {
-      httpOnly: false,
-      sameSite: 'lax',
-      secure: isProd,
-      path: '/',
-      maxAge: maxAgeMs,
-    });
+    res.cookie(SESSION_COOKIE_NAME, sessionToken, getSessionCookieOptions(maxAgeMs));
+    res.cookie(CSRF_COOKIE_NAME, csrfToken, getCsrfCookieOptions(maxAgeMs));
 
     res.json({
       user: {
@@ -120,8 +110,9 @@ export async function logout(
         data: { revokedAt: new Date() },
       });
     }
-    res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
-    res.clearCookie(CSRF_COOKIE_NAME, { path: '/' });
+    const clearOpts = getClearCookieOptions();
+    res.clearCookie(SESSION_COOKIE_NAME, clearOpts);
+    res.clearCookie(CSRF_COOKIE_NAME, clearOpts);
     res.json({ message: 'Signed out successfully.' });
   } catch (err) {
     next(err);
@@ -142,12 +133,7 @@ export async function getMe(
       (req.cookies?.[CSRF_COOKIE_NAME] as string | undefined) ?? generateCsrfToken();
 
     if (!req.cookies?.[CSRF_COOKIE_NAME]) {
-      res.cookie(CSRF_COOKIE_NAME, csrfToken, {
-        httpOnly: false,
-        sameSite: 'lax',
-        secure: env.nodeEnv === 'production',
-        path: '/',
-      });
+      res.cookie(CSRF_COOKIE_NAME, csrfToken, getCsrfCookieOptions());
     }
 
     const settings = await ensureUserSettings(req.user.userId);

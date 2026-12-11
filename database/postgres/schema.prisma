@@ -1,0 +1,217 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                Int                @id @default(autoincrement())
+  email             String             @unique
+  name              String
+  role              String             @default("MIGRATION_ARCHITECT")
+  passwordHash      String
+  avatarDataUrl     String?
+  passwordUpdatedAt DateTime?
+  sessionVersion    Int                @default(1)
+  createdAt         DateTime           @default(now())
+  sessions          UserSession[]
+  settings          UserSettings?
+  notifications     NotificationItem[]
+}
+
+model UserSession {
+  id           String    @id
+  userId       Int
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent    String
+  ipAddress    String
+  createdAt    DateTime  @default(now())
+  lastActiveAt DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+}
+
+model UserSettings {
+  id                           Int      @id @default(autoincrement())
+  userId                       Int      @unique
+  user                         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme                        String   @default("system")
+  notifyMigrationComplete      Boolean  @default(true)
+  notifyReconciliationMismatch Boolean  @default(true)
+  notifyFailedRegression       Boolean  @default(true)
+  notifyCriticalRisk           Boolean  @default(true)
+  notifySecurity               Boolean  @default(true)
+  notifyProductStatus          Boolean  @default(true)
+  dateFormat                   String   @default("DD/MM/YYYY")
+  numberFormat                 String   @default("en-IN")
+  currencyDisplay              String   @default("INR")
+  defaultLandingPage           String   @default("/")
+  defaultChartRange            String   @default("weekly")
+  tableRowsPerPage             Int      @default(15)
+  confirmDestructiveActions    Boolean  @default(true)
+  updatedAt                    DateTime @updatedAt
+}
+
+model NotificationItem {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category    String
+  title       String
+  message     String
+  severity    String
+  targetRoute String
+  isRead      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model SequenceCounter {
+  name  String @id
+  value Int    @default(0)
+}
+
+model BankingProduct {
+  id                    Int                @id @default(autoincrement())
+  code                  String             @unique
+  name                  String
+  category              String
+  aggregateAccountCount Int
+  annualRateBps         Int
+  minBalancePaise       BigInt
+  penaltyAmountPaise    BigInt
+  penaltyRuleCode       String
+  roundingPolicy        String             @default("HALF_EVEN")
+  isLegacyQuirkProduct  Boolean            @default(false)
+  description           String
+  accounts              SyntheticAccount[]
+}
+
+model SyntheticAccount {
+  id               Int                    @id @default(autoincrement())
+  accountNumber    String                 @unique
+  productId        Int
+  product          BankingProduct         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  holderLabel      String
+  principalPaise   BigInt
+  accrualDays      Int                    @default(30)
+  status           String                 @default("ACTIVE")
+  isBoundaryCase   Boolean                @default(false)
+  boundaryNote     String?
+  hasLegacyQuirk   Boolean                @default(false)
+  legacyQuirkCode  String?
+  lastInterestDate String
+  createdAt        DateTime               @default(now())
+  results          ReconciliationResult[]
+}
+
+model ParallelRunBatch {
+  id                      Int                    @id @default(autoincrement())
+  batchCode               String                 @unique
+  name                    String
+  status                  String                 @default("COMPLETED")
+  simulateQuirks          Boolean                @default(true)
+  totalChecked            Int
+  matchedCount            Int
+  authorizedVarianceCount Int
+  mismatchCount           Int
+  totalLegacyPaise        BigInt
+  totalModernPaise        BigInt
+  triggeredBy             String
+  createdAt               DateTime               @default(now())
+  completedAt             DateTime?
+  results                 ReconciliationResult[]
+}
+
+model ReconciliationResult {
+  id                    Int              @id @default(autoincrement())
+  batchId               Int
+  batch                 ParallelRunBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  accountId             Int
+  account               SyntheticAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  legacyInterestPaise   BigInt
+  modernInterestPaise   BigInt
+  legacyPenaltyPaise    BigInt
+  modernPenaltyPaise    BigInt
+  legacyEodPaise        BigInt
+  modernEodPaise        BigInt
+  diffInterestPaise     BigInt
+  diffPenaltyPaise      BigInt
+  diffEodPaise          BigInt
+  status                String
+  errorCategory         String
+  explanation           String
+  authorizedRuleApplied Boolean          @default(false)
+  createdAt             DateTime         @default(now())
+}
+
+model QaTestCase {
+  id               Int      @id @default(autoincrement())
+  code             String   @unique
+  title            String
+  testLevel        String
+  technique        String
+  moduleName       String
+  status           String
+  executionMs      Int
+  assertionSummary String
+  lastRunAt        DateTime @default(now())
+}
+
+model QaDefect {
+  id             Int      @id @default(autoincrement())
+  code           String   @unique
+  title          String
+  severity       String
+  phase          String
+  status         String
+  moduleName     String
+  description    String
+  resolutionNote String
+  createdAt      DateTime @default(now())
+}
+
+model RiskItem {
+  id               Int      @id @default(autoincrement())
+  code             String   @unique
+  title            String
+  category         String
+  probability      Int
+  impact           Int
+  riskScore        Int
+  priority         String
+  owner            String
+  status           String
+  mitigationPlan   String
+  monitoringMetric String
+  contingencyPlan  String
+  retirementLink   String?
+}
+
+model MigrationActivity {
+  id          Int      @id @default(autoincrement())
+  title       String
+  subtitle    String
+  category    String
+  statusLabel String
+  metricLabel String
+  durationStr String
+  scoreStr    String
+  targetRoute String
+  iconName    String
+  createdAt   DateTime @default(now())
+}
+
+model KnowledgeCaptureTask {
+  id                   Int     @id @default(autoincrement())
+  expertCode           String
+  expertRole           String
+  retiringNextYear     Boolean
+  targetRetirementDate String
+  topic                String
+  moduleScope          String
+  status               String
+  artifactRef          String
+}

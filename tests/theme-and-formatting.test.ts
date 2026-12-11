@@ -1,58 +1,30 @@
 import { describe, expect, it } from 'vitest';
+import {
+  formatCurrencyPaiseByLocale,
+  formatDateByPreference,
+  formatNumberByLocale,
+} from '../apps/frontend/src/utils/formatting.js';
+import { resolveThemeValue } from '../apps/frontend/src/utils/theme.js';
 
-function formatDateByPreference(
-  isoOrDate: string | Date,
-  dateFormat: 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'YYYY-MM-DD'
-): string {
-  const d = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
-  if (dateFormat === 'YYYY-MM-DD') {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  }
-  const locale = dateFormat === 'MM/DD/YYYY' ? 'en-US' : 'en-GB';
-  return new Intl.DateTimeFormat(locale, {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(d);
-}
-
-function resolveTheme(
-  pref: 'light' | 'dark' | 'system',
-  osPrefersDark: boolean
-): 'light' | 'dark' {
-  if (pref === 'dark') return 'dark';
-  if (pref === 'light') return 'light';
-  return osPrefersDark ? 'dark' : 'light';
-}
-
-describe('Theme Resolution & Locale-Aware Formatting', () => {
-  it('resolves Light, Dark, and System theme modes deterministically', () => {
-    expect(resolveTheme('light', true)).toBe('light');
-    expect(resolveTheme('dark', false)).toBe('dark');
-    expect(resolveTheme('system', true)).toBe('dark');
-    expect(resolveTheme('system', false)).toBe('light');
+describe('Production Theme Resolution & Locale-Aware Formatting Helpers', () => {
+  it('resolves Light, Dark, and System theme modes using production helper', () => {
+    expect(resolveThemeValue('light', true)).toBe('light');
+    expect(resolveThemeValue('dark', false)).toBe('dark');
+    expect(resolveThemeValue('system', true)).toBe('dark');
+    expect(resolveThemeValue('system', false)).toBe('light');
   });
 
-  it('formats numbers and INR currency according to en-IN vs en-US preferences', () => {
-    expect(new Intl.NumberFormat('en-IN').format(900000)).toBe('9,00,000');
-    expect(new Intl.NumberFormat('en-US').format(900000)).toBe('900,000');
+  it('formats numbers and large BigInt INR paise values accurately without float drift', () => {
+    expect(formatNumberByLocale(900000, 'en-IN')).toBe('9,00,000');
+    expect(formatNumberByLocale(900000, 'en-US')).toBe('900,000');
 
-    const inrIndian = new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      minimumFractionDigits: 2,
-    }).format(1234567.89);
-    expect(inrIndian).toContain('12,34,567.89');
-
-    const inrIntl = new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'INR',
-      minimumFractionDigits: 2,
-    }).format(1234567.89);
-    expect(inrIntl).toContain('1,234,567.89');
+    // Beyond Number.MAX_SAFE_INTEGER (9,007,199,254,740,991) remains exact via BigInt
+    expect(formatCurrencyPaiseByLocale('900719925474099999', 'en-IN')).toBe(
+      '₹9,00,71,99,25,47,40,999.99'
+    );
+    expect(formatCurrencyPaiseByLocale('-123456789', 'en-US')).toBe(
+      '-₹1,234,567.89'
+    );
   });
 
   it('formats dates across DD/MM/YYYY, MM/DD/YYYY, and YYYY-MM-DD', () => {

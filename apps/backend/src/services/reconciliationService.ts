@@ -3,7 +3,8 @@ import { calculateModernCoreOutput } from '../engines/modernEngine.js';
 import { formatPaiseINR, type RoundingMode } from '../engines/money.js';
 import { reconcileAccount } from '../engines/reconciliationEngine.js';
 import type { AccountCalculationInput } from '../engines/types.js';
-import { paiseToNumber, prisma } from '../utils/prisma.js';
+import { HttpError } from '../middleware/errorHandler.js';
+import { prisma, serializePaise } from '../utils/prisma.js';
 
 export interface ExecuteParallelRunParams {
   batchName?: string;
@@ -23,7 +24,7 @@ export async function executeParallelRunBatch(params: ExecuteParallelRunParams) 
   });
 
   if (accounts.length === 0) {
-    throw new Error('No synthetic accounts matched the selected filter.');
+    throw new HttpError(404, 'No synthetic accounts matched the selected filter.');
   }
 
   const comparisons = accounts.map((acct) => {
@@ -64,47 +65,57 @@ export async function executeParallelRunBatch(params: ExecuteParallelRunParams) 
     totalModernPaise += c.modern.endOfDayBalancePaise;
   }
 
-  const batchCount = await prisma.parallelRunBatch.count();
-  const batchCode = `PR-BATCH-${String(batchCount + 1).padStart(3, '0')}`;
   const status = mismatchCount > 0 ? 'FLAGGED' : 'COMPLETED';
 
-  const batch = await prisma.parallelRunBatch.create({
-    data: {
-      batchCode,
-      name:
-        params.batchName ??
-        (params.simulateQuirks
-          ? 'Parallel Run (With Legacy Quirks Active)'
-          : 'Parallel Run (Post-Remediation Verification)'),
-      status,
-      simulateQuirks: params.simulateQuirks,
-      totalChecked: comparisons.length,
-      matchedCount,
-      authorizedVarianceCount,
-      mismatchCount,
-      totalLegacyPaise,
-      totalModernPaise,
-      triggeredBy: params.triggeredBy,
-      completedAt: new Date(),
-      results: {
-        create: comparisons.map((c) => ({
-          accountId: c.accountId,
-          legacyInterestPaise: c.legacy.interestPaise,
-          modernInterestPaise: c.modern.interestPaise,
-          legacyPenaltyPaise: c.legacy.penaltyPaise,
-          modernPenaltyPaise: c.modern.penaltyPaise,
-          legacyEodPaise: c.legacy.endOfDayBalancePaise,
-          modernEodPaise: c.modern.endOfDayBalancePaise,
-          diffInterestPaise: c.diffInterestPaise,
-          diffPenaltyPaise: c.diffPenaltyPaise,
-          diffEodPaise: c.diffEodPaise,
-          status: c.status,
-          errorCategory: c.errorCategory,
-          explanation: c.explanation,
-          authorizedRuleApplied: c.authorizedRuleApplied,
-        })),
+  // Atomic transaction with DB-backed SequenceCounter to prevent batchCode race conditions
+  const batch = await prisma.$transaction(async (tx) => {
+    const existingMax = await tx.parallelRunBatch.count();
+    const seq = await tx.sequenceCounter.upsert({
+      where: { name: 'parallel_run_batch' },
+      update: { value: { increment: 1 } },
+      create: { name: 'parallel_run_batch', value: existingMax + 1 },
+    });
+
+    const batchCode = `PR-BATCH-${String(seq.value).padStart(3, '0')}`;
+
+    return tx.parallelRunBatch.create({
+      data: {
+        batchCode,
+        name:
+          params.batchName ??
+          (params.simulateQuirks
+            ? 'Parallel Run (With Legacy Quirks Active)'
+            : 'Parallel Run (Post-Remediation Verification)'),
+        status,
+        simulateQuirks: params.simulateQuirks,
+        totalChecked: comparisons.length,
+        matchedCount,
+        authorizedVarianceCount,
+        mismatchCount,
+        totalLegacyPaise,
+        totalModernPaise,
+        triggeredBy: params.triggeredBy,
+        completedAt: new Date(),
+        results: {
+          create: comparisons.map((c) => ({
+            accountId: c.accountId,
+            legacyInterestPaise: c.legacy.interestPaise,
+            modernInterestPaise: c.modern.interestPaise,
+            legacyPenaltyPaise: c.legacy.penaltyPaise,
+            modernPenaltyPaise: c.modern.penaltyPaise,
+            legacyEodPaise: c.legacy.endOfDayBalancePaise,
+            modernEodPaise: c.modern.endOfDayBalancePaise,
+            diffInterestPaise: c.diffInterestPaise,
+            diffPenaltyPaise: c.diffPenaltyPaise,
+            diffEodPaise: c.diffEodPaise,
+            status: c.status,
+            errorCategory: c.errorCategory,
+            explanation: c.explanation,
+            authorizedRuleApplied: c.authorizedRuleApplied,
+          })),
+        },
       },
-    },
+    });
   });
 
   return formatBatchResponse(batch.id);
@@ -127,6 +138,8 @@ export async function formatBatchResponse(batchId: number) {
 
   if (!batch) return null;
 
+  const totalDiff = batch.totalModernPaise - batch.totalLegacyPaise;
+
   return {
     id: batch.id,
     batchCode: batch.batchCode,
@@ -140,12 +153,12 @@ export async function formatBatchResponse(batchId: number) {
     matchRatePercent: Number(
       (((batch.matchedCount + batch.authorizedVarianceCount) / Math.max(1, batch.totalChecked)) * 100).toFixed(2)
     ),
-    totalLegacyPaise: paiseToNumber(batch.totalLegacyPaise),
-    totalModernPaise: paiseToNumber(batch.totalModernPaise),
-    totalDiffPaise: paiseToNumber(batch.totalModernPaise - batch.totalLegacyPaise),
+    totalLegacyPaise: serializePaise(batch.totalLegacyPaise),
+    totalModernPaise: serializePaise(batch.totalModernPaise),
+    totalDiffPaise: serializePaise(totalDiff),
     totalLegacyFormatted: formatPaiseINR(batch.totalLegacyPaise),
     totalModernFormatted: formatPaiseINR(batch.totalModernPaise),
-    totalDiffFormatted: formatPaiseINR(batch.totalModernPaise - batch.totalLegacyPaise),
+    totalDiffFormatted: formatPaiseINR(totalDiff),
     triggeredBy: batch.triggeredBy,
     createdAt: batch.createdAt,
     completedAt: batch.completedAt,
@@ -159,17 +172,17 @@ export async function formatBatchResponse(batchId: number) {
       boundaryNote: r.account.boundaryNote,
       productCode: r.account.product.code,
       productName: r.account.product.name,
-      principalPaise: paiseToNumber(r.account.principalPaise),
+      principalPaise: serializePaise(r.account.principalPaise),
       principalFormatted: formatPaiseINR(r.account.principalPaise),
-      legacyInterestPaise: paiseToNumber(r.legacyInterestPaise),
-      modernInterestPaise: paiseToNumber(r.modernInterestPaise),
-      legacyPenaltyPaise: paiseToNumber(r.legacyPenaltyPaise),
-      modernPenaltyPaise: paiseToNumber(r.modernPenaltyPaise),
-      legacyEodPaise: paiseToNumber(r.legacyEodPaise),
-      modernEodPaise: paiseToNumber(r.modernEodPaise),
-      diffInterestPaise: paiseToNumber(r.diffInterestPaise),
-      diffPenaltyPaise: paiseToNumber(r.diffPenaltyPaise),
-      diffEodPaise: paiseToNumber(r.diffEodPaise),
+      legacyInterestPaise: serializePaise(r.legacyInterestPaise),
+      modernInterestPaise: serializePaise(r.modernInterestPaise),
+      legacyPenaltyPaise: serializePaise(r.legacyPenaltyPaise),
+      modernPenaltyPaise: serializePaise(r.modernPenaltyPaise),
+      legacyEodPaise: serializePaise(r.legacyEodPaise),
+      modernEodPaise: serializePaise(r.modernEodPaise),
+      diffInterestPaise: serializePaise(r.diffInterestPaise),
+      diffPenaltyPaise: serializePaise(r.diffPenaltyPaise),
+      diffEodPaise: serializePaise(r.diffEodPaise),
       legacyEodFormatted: formatPaiseINR(r.legacyEodPaise),
       modernEodFormatted: formatPaiseINR(r.modernEodPaise),
       diffEodFormatted: formatPaiseINR(r.diffEodPaise),
@@ -224,27 +237,27 @@ export function simulateSingleAccountPayload(input: {
     explanation: comparison.explanation,
     authorizedRuleApplied: comparison.authorizedRuleApplied,
     legacy: {
-      interestPaise: paiseToNumber(legacy.interestPaise),
-      penaltyPaise: paiseToNumber(legacy.penaltyPaise),
-      eodPaise: paiseToNumber(legacy.endOfDayBalancePaise),
+      interestPaise: serializePaise(legacy.interestPaise),
+      penaltyPaise: serializePaise(legacy.penaltyPaise),
+      eodPaise: serializePaise(legacy.endOfDayBalancePaise),
       eodFormatted: formatPaiseINR(legacy.endOfDayBalancePaise),
       appliedDayBasis: legacy.appliedDayBasis,
       appliedRounding: legacy.appliedRounding,
       ruleTrace: legacy.ruleTrace,
     },
     modern: {
-      interestPaise: paiseToNumber(modern.interestPaise),
-      penaltyPaise: paiseToNumber(modern.penaltyPaise),
-      eodPaise: paiseToNumber(modern.endOfDayBalancePaise),
+      interestPaise: serializePaise(modern.interestPaise),
+      penaltyPaise: serializePaise(modern.penaltyPaise),
+      eodPaise: serializePaise(modern.endOfDayBalancePaise),
       eodFormatted: formatPaiseINR(modern.endOfDayBalancePaise),
       appliedDayBasis: modern.appliedDayBasis,
       appliedRounding: modern.appliedRounding,
       ruleTrace: modern.ruleTrace,
     },
     diffPaise: {
-      interest: paiseToNumber(comparison.diffInterestPaise),
-      penalty: paiseToNumber(comparison.diffPenaltyPaise),
-      eod: paiseToNumber(comparison.diffEodPaise),
+      interest: serializePaise(comparison.diffInterestPaise),
+      penalty: serializePaise(comparison.diffPenaltyPaise),
+      eod: serializePaise(comparison.diffEodPaise),
     },
   };
 }

@@ -12,7 +12,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { TopUtilityBar } from '../components/TopUtilityBar';
 import { usePreferences } from '../context/PreferencesContext';
-import { apiFetch } from '../services/api';
+import { apiFetch, apiUrl, parseRupeesToPaiseString } from '../services/api';
 import type {
   BankingProduct,
   BatchDetail,
@@ -26,27 +26,27 @@ interface SingleSimulationResult {
   explanation: string;
   authorizedRuleApplied: boolean;
   legacy: {
-    interestPaise: number;
-    penaltyPaise: number;
-    eodPaise: number;
+    interestPaise: string;
+    penaltyPaise: string;
+    eodPaise: string;
     eodFormatted: string;
     appliedDayBasis: number;
     appliedRounding: string;
     ruleTrace: string[];
   };
   modern: {
-    interestPaise: number;
-    penaltyPaise: number;
-    eodPaise: number;
+    interestPaise: string;
+    penaltyPaise: string;
+    eodPaise: string;
     eodFormatted: string;
     appliedDayBasis: number;
     appliedRounding: string;
     ruleTrace: string[];
   };
   diffPaise: {
-    interest: number;
-    penalty: number;
-    eod: number;
+    interest: string;
+    penalty: string;
+    eod: string;
   };
 }
 
@@ -87,33 +87,38 @@ export function ParallelRunPage() {
     setPage(1);
   }, []);
 
-  const loadInitial = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [batchRes, prodRes] = await Promise.all([
-        apiFetch<{ batches: BatchSummary[] }>('/api/parallel-run/batches'),
-        apiFetch<{ products: BankingProduct[] }>('/api/accounts/products'),
-      ]);
-      setBatches(batchRes.batches);
-      setProducts(prodRes.products);
-      if (batchRes.batches[0]) {
-        await loadBatchDetail(batchRes.batches[0].id);
-      }
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load parallel-run data.');
-    } finally {
-      setLoading(false);
-    }
-  }, [loadBatchDetail]);
-
   useEffect(() => {
-    void loadInitial();
-  }, [loadInitial]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [filterProduct, filterStatus, prefs.tableRowsPerPage]);
+    let active = true;
+    Promise.all([
+      apiFetch<{ batches: BatchSummary[] }>('/api/parallel-run/batches'),
+      apiFetch<{ products: BankingProduct[] }>('/api/accounts/products'),
+    ])
+      .then(async ([batchRes, prodRes]) => {
+        if (!active) return;
+        setBatches(batchRes.batches);
+        setProducts(prodRes.products);
+        if (batchRes.batches[0]) {
+          const detailRes = await apiFetch<{ batch: BatchDetail }>(
+            `/api/parallel-run/batches/${batchRes.batches[0].id}`
+          );
+          if (active) {
+            setSelectedBatch(detailRes.batch);
+            setPage(1);
+          }
+        }
+        if (active) setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Failed to load parallel-run data.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleRunComparison = async () => {
     setExecuting(true);
@@ -145,9 +150,9 @@ export function ParallelRunPage() {
     setSimLoading(true);
     setError(null);
     try {
-      const principalPaise = Math.round(Number(simPrincipalRs || '0') * 100);
-      const minBalancePaise = Math.round(Number(simMinBalRs || '0') * 100);
-      const penaltyAmountPaise = Math.round(Number(simPenaltyRs || '0') * 100);
+      const principalPaise = parseRupeesToPaiseString(simPrincipalRs);
+      const minBalancePaise = parseRupeesToPaiseString(simMinBalRs);
+      const penaltyAmountPaise = parseRupeesToPaiseString(simPenaltyRs);
 
       const res = await apiFetch<{ simulation: SingleSimulationResult }>(
         '/api/parallel-run/simulate-single',
@@ -185,7 +190,8 @@ export function ParallelRunPage() {
 
   const pageSize = prefs.tableRowsPerPage;
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
-  const pagedRows = filteredRows.slice((page - 1) * pageSize, page * pageSize);
+  const safePage = Math.min(page, totalPages);
+  const pagedRows = filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <div className="flex flex-col gap-5">
@@ -261,7 +267,9 @@ export function ParallelRunPage() {
         <div className="flex items-center gap-2.5 shrink-0">
           {selectedBatch && (
             <a
-              href={`/api/parallel-run/batches/${selectedBatch.id}/report`}
+              href={apiUrl(`/api/parallel-run/batches/${selectedBatch.id}/report`)}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 cs-btn-secondary text-xs font-medium px-3.5 py-2.5 rounded-xl"
             >
               <Download className="w-3.5 h-3.5" />
@@ -347,10 +355,10 @@ export function ParallelRunPage() {
           <div className="cs-card rounded-2xl p-4 col-span-2 lg:col-span-1">
             <p className="text-[11px] text-[var(--text-secondary)]">Net Ledger Variance</p>
             <p className="text-lg font-extrabold text-[var(--text-primary)] mt-1 truncate">
-              {formatCurrencyPaise(selectedBatch.totalModernPaise - selectedBatch.totalLegacyPaise)}
+              {formatCurrencyPaise(selectedBatch.totalDiffPaise)}
             </p>
             <p className="text-[10px] text-[var(--text-secondary)] mt-0.5">
-              {formatNumber(selectedBatch.totalModernPaise - selectedBatch.totalLegacyPaise)} paise net
+              {selectedBatch.totalDiffPaise} paise net
             </p>
           </div>
         </div>
@@ -538,7 +546,10 @@ export function ParallelRunPage() {
             <select
               aria-label="Filter results by product"
               value={filterProduct}
-              onChange={(e) => setFilterProduct(e.target.value)}
+              onChange={(e) => {
+                setFilterProduct(e.target.value);
+                setPage(1);
+              }}
               className="cs-input rounded-lg px-2.5 py-1.5 text-xs"
             >
               <option value="ALL">All Products</option>
@@ -552,7 +563,10 @@ export function ParallelRunPage() {
             <select
               aria-label="Filter results by status"
               value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
+              onChange={(e) => {
+                setFilterStatus(e.target.value);
+                setPage(1);
+              }}
               className="cs-input rounded-lg px-2.5 py-1.5 text-xs"
             >
               <option value="ALL">All Statuses</option>
@@ -605,12 +619,15 @@ export function ParallelRunPage() {
                         className="py-2.5 px-3 font-mono font-bold"
                         style={{
                           color:
-                            row.diffEodPaise !== 0
+                            row.diffEodPaise !== '0'
                               ? 'var(--badge-danger-text)'
                               : 'var(--badge-success-text)',
                         }}
                       >
-                        {row.diffEodPaise > 0 ? `+${row.diffEodPaise}` : row.diffEodPaise}p
+                        {BigInt(row.diffEodPaise) > 0n
+                          ? `+${row.diffEodPaise}`
+                          : row.diffEodPaise}
+                        p
                       </td>
                       <td className="py-2.5 px-3">
                         <span
@@ -658,26 +675,26 @@ export function ParallelRunPage() {
             {/* Pagination Bar (Respects Settings -> tableRowsPerPage) */}
             <div className="px-5 py-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>
-                Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filteredRows.length)} of{' '}
+                Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredRows.length)} of{' '}
                 {formatNumber(filteredRows.length)} ({pageSize}/page)
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, Math.min(p, totalPages) - 1))}
                   className="cs-btn-secondary disabled:opacity-40 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   Prev
                 </button>
                 <span className="font-semibold text-[var(--text-primary)]">
-                  Page {page} / {totalPages}
+                  Page {safePage} / {totalPages}
                 </span>
                 <button
                   type="button"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, Math.min(p, totalPages) + 1))}
                   className="cs-btn-secondary disabled:opacity-40 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 cursor-pointer"
                 >
                   Next

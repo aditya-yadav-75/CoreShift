@@ -1,0 +1,53 @@
+name: CoreShift CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: file:./coreshift.db
+      FRONTEND_ORIGIN: http://localhost:5173
+      SESSION_SECRET: ci-ephemeral-session-secret-not-for-production-use
+      DEMO_ADMIN_EMAIL: ci-demo@coreshift.edu
+      DEMO_ADMIN_PASSWORD: CiDemoPassword@2026
+      DEMO_ADMIN_NAME: Aditya
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npm run db:generate
+
+      - name: Apply Prisma migrations and seed synthetic fixtures
+        run: |
+          npm run db:deploy
+          npm run db:seed
+
+      - name: Run linting
+        run: npm run lint
+
+      - name: Run TypeScript type checking
+        run: npm run typecheck
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Run production build
+        run: npm run build

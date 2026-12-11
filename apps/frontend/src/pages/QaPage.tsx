@@ -41,8 +41,24 @@ export function QaPage() {
   }, []);
 
   useEffect(() => {
-    void loadQa();
-  }, [loadQa]);
+    let active = true;
+    apiFetch<QaDashboardData>('/api/qa')
+      .then((res) => {
+        if (!active) return;
+        setData(res);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Failed to load QA metrics.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleToggleTest = async (id: number, current: string) => {
     const next = current === 'PASSED' ? 'FAILED' : 'PASSED';

@@ -62,8 +62,23 @@ export function TopUtilityBar() {
   }, []);
 
   useEffect(() => {
-    void fetchNotifications();
-  }, [fetchNotifications]);
+    let active = true;
+    apiFetch<{
+      notifications: NotificationItem[];
+      unreadCount: number;
+    }>('/api/notifications')
+      .then((res) => {
+        if (!active) return;
+        setNotifications(res.notifications);
+        setUnreadCount(res.unreadCount);
+      })
+      .catch(() => {
+        // ignore if unauthenticated
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
@@ -80,7 +95,6 @@ export function TopUtilityBar() {
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
-      setResults([]);
       return;
     }
     const timer = setTimeout(() => {
@@ -127,7 +141,14 @@ export function TopUtilityBar() {
         <input
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            const val = e.target.value;
+            setQuery(val);
+            if (!val.trim()) {
+              setResults([]);
+              setSearchOpen(false);
+            }
+          }}
           onFocus={() => query.trim() && setSearchOpen(true)}
           placeholder="Search accounts, risks..."
           aria-label="Search accounts, risks, modules"
