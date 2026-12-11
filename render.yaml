@@ -9,7 +9,7 @@ services:
     name: coreshift-api
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build:render:backend
+    buildCommand: npm ci --include=dev && npm run build:render:backend
     startCommand: npm run start:render:backend
     healthCheckPath: /api/health
     envVars:
@@ -31,7 +31,7 @@ services:
   - type: web
     name: coreshift-web
     runtime: static
-    buildCommand: npm ci && npm run build:render:frontend
+    buildCommand: npm ci --include=dev && npm run build:render:frontend
     staticPublishPath: apps/frontend/dist
     routes:
       - type: rewrite
