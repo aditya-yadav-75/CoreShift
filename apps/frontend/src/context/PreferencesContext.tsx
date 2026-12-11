@@ -1,6 +1,11 @@
 import React, { createContext, useCallback, useContext } from 'react';
 import { apiFetch } from '../services/api';
 import type { ThemePreference, UserSettings } from '../types';
+import {
+  formatCurrencyPaiseByLocale,
+  formatDateByPreference,
+  formatNumberByLocale,
+} from '../utils/formatting';
 import { useAuth } from './AuthContext';
 import { useTheme } from './ThemeContext';
 
@@ -27,7 +32,7 @@ interface PreferencesContextValue {
     patch: Partial<Omit<UserSettings, 'id' | 'userId' | 'updatedAt'>>
   ) => Promise<UserSettings>;
   formatNumber: (value: number) => string;
-  formatCurrencyPaise: (paise: number) => string;
+  formatCurrencyPaise: (paise: string | bigint | number) => string;
   formatDate: (isoOrDate: string | Date) => string;
   formatDateTime: (isoOrDate: string | Date) => string;
 }
@@ -83,7 +88,6 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
         }
         return res.settings;
       } catch (err) {
-        // Rollback optimistic update on failure
         if (previousSettings) {
           updateLocalSettings(previousSettings);
         }
@@ -97,40 +101,18 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   );
 
   const formatNumber = useCallback(
-    (value: number) => new Intl.NumberFormat(prefs.numberFormat).format(value),
+    (value: number) => formatNumberByLocale(value, prefs.numberFormat),
     [prefs.numberFormat]
   );
 
   const formatCurrencyPaise = useCallback(
-    (paise: number) => {
-      const rupees = paise / 100;
-      return new Intl.NumberFormat(prefs.numberFormat, {
-        style: 'currency',
-        currency: 'INR',
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }).format(rupees);
-    },
+    (paiseInput: string | bigint | number) =>
+      formatCurrencyPaiseByLocale(paiseInput, prefs.numberFormat),
     [prefs.numberFormat]
   );
 
   const formatDate = useCallback(
-    (isoOrDate: string | Date) => {
-      const d = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
-      if (Number.isNaN(d.getTime())) return String(isoOrDate);
-      if (prefs.dateFormat === 'YYYY-MM-DD') {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${day}`;
-      }
-      const locale = prefs.dateFormat === 'MM/DD/YYYY' ? 'en-US' : 'en-GB';
-      return new Intl.DateTimeFormat(locale, {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-      }).format(d);
-    },
+    (isoOrDate: string | Date) => formatDateByPreference(isoOrDate, prefs.dateFormat),
     [prefs.dateFormat]
   );
 

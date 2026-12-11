@@ -27,8 +27,24 @@ export function EstimationPage() {
   }, []);
 
   useEffect(() => {
-    void fetchEstimation('220');
-  }, [fetchEstimation]);
+    let active = true;
+    apiFetch<EstimationResponse>(`/api/estimation/cocomo?customKloc=${encodeURIComponent('220')}`)
+      .then((res) => {
+        if (!active) return;
+        setData(res);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Invalid KLOC value.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (loading && !data) {
     return (

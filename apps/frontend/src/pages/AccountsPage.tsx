@@ -2,7 +2,7 @@ import { CheckCircle2, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { TopUtilityBar } from '../components/TopUtilityBar';
 import { usePreferences } from '../context/PreferencesContext';
-import { apiFetch } from '../services/api';
+import { apiFetch, parseRupeesToPaiseString } from '../services/api';
 import type { BankingProduct, SyntheticAccount } from '../types';
 
 export function AccountsPage() {
@@ -58,12 +58,42 @@ export function AccountsPage() {
   }, [selectedProduct, boundaryOnly, newProductId]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [selectedProduct, boundaryOnly, prefs.tableRowsPerPage]);
+    let active = true;
+    Promise.all([
+      apiFetch<{
+        totalAggregateAccounts: number;
+        product14InvariantMet: boolean;
+        products: BankingProduct[];
+      }>('/api/accounts/products'),
+      apiFetch<{ accounts: SyntheticAccount[] }>(
+        `/api/accounts?${new URLSearchParams({
+          ...(selectedProduct !== 'ALL' ? { productCode: selectedProduct } : {}),
+          ...(boundaryOnly ? { boundaryOnly: 'true' } : {}),
+        }).toString()}`
+      ),
+    ])
+      .then(([prodRes, acctRes]) => {
+        if (!active) return;
+        setProducts(prodRes.products);
+        setTotalAggregate(prodRes.totalAggregateAccounts);
+        setP14Ok(prodRes.product14InvariantMet);
+        setAccounts(acctRes.accounts);
+        setNewProductId((prev) =>
+          prev === 1 && prodRes.products[0] ? prodRes.products[0].id : prev
+        );
+        setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Failed to load products and accounts.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedProduct, boundaryOnly]);
 
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,7 +104,7 @@ export function AccountsPage() {
           productId: newProductId,
           accountNumber: newAcctNo.toUpperCase(),
           holderLabel: newHolder,
-          principalPaise: Math.round(Number(newPrincipalRs) * 100),
+          principalPaise: parseRupeesToPaiseString(newPrincipalRs),
           accrualDays: 30,
           status: newStatus,
           isBoundaryCase: true,
@@ -91,7 +121,8 @@ export function AccountsPage() {
 
   const pageSize = prefs.tableRowsPerPage;
   const totalPages = Math.max(1, Math.ceil(accounts.length / pageSize));
-  const pagedAccounts = accounts.slice((page - 1) * pageSize, page * pageSize);
+  const safePage = Math.min(page, totalPages);
+  const pagedAccounts = accounts.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <div className="flex flex-col gap-5">
@@ -236,7 +267,10 @@ export function AccountsPage() {
             <select
               aria-label="Filter synthetic accounts by product"
               value={selectedProduct}
-              onChange={(e) => setSelectedProduct(e.target.value)}
+              onChange={(e) => {
+                setSelectedProduct(e.target.value);
+                setPage(1);
+              }}
               className="cs-input rounded-lg px-2.5 py-1 text-xs"
             >
               <option value="ALL">All 14 Products</option>
@@ -250,7 +284,10 @@ export function AccountsPage() {
               <input
                 type="checkbox"
                 checked={boundaryOnly}
-                onChange={(e) => setBoundaryOnly(e.target.checked)}
+                onChange={(e) => {
+                  setBoundaryOnly(e.target.checked);
+                  setPage(1);
+                }}
                 className="accent-[var(--accent)]"
               />
               Boundary &amp; Edge Cases Only
@@ -331,26 +368,26 @@ export function AccountsPage() {
 
             <div className="px-5 py-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>
-                Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, accounts.length)} of{' '}
+                Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, accounts.length)} of{' '}
                 {formatNumber(accounts.length)} ({pageSize}/page)
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, Math.min(p, totalPages) - 1))}
                   className="cs-btn-secondary disabled:opacity-40 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   Prev
                 </button>
                 <span className="font-semibold text-[var(--text-primary)]">
-                  Page {page} / {totalPages}
+                  Page {safePage} / {totalPages}
                 </span>
                 <button
                   type="button"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, Math.min(p, totalPages) + 1))}
                   className="cs-btn-secondary disabled:opacity-40 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 cursor-pointer"
                 >
                   Next

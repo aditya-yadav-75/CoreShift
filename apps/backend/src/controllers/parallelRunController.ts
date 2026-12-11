@@ -8,7 +8,14 @@ import {
   formatBatchResponse,
   simulateSingleAccountPayload,
 } from '../services/reconciliationService.js';
-import { paiseToNumber, prisma } from '../utils/prisma.js';
+import { prisma, serializePaise } from '../utils/prisma.js';
+
+const paiseInputSchema = z
+  .union([
+    z.string().trim().regex(/^-?\d+$/, 'Monetary paise value must be an integer string.'),
+    z.number().int(),
+  ])
+  .transform((val) => BigInt(val));
 
 const executeSchema = z.object({
   batchName: z.string().trim().min(3).max(120).optional(),
@@ -18,11 +25,20 @@ const executeSchema = z.object({
 });
 
 const singleSimSchema = z.object({
-  principalPaise: z.number().int().min(-100_000_000_00).max(1_000_000_000_00),
+  principalPaise: paiseInputSchema.refine(
+    (v) => v >= -100_000_000_000n && v <= 10_000_000_000_000n,
+    'Principal out of supported bounds.'
+  ),
   annualRateBps: z.number().int().min(0).max(3000),
   accrualDays: z.number().int().min(1).max(366),
-  minBalancePaise: z.number().int().min(0).max(100_000_000_00),
-  penaltyAmountPaise: z.number().int().min(0).max(10_000_000),
+  minBalancePaise: paiseInputSchema.refine(
+    (v) => v >= 0n && v <= 1_000_000_000_000n,
+    'Minimum balance out of supported bounds.'
+  ),
+  penaltyAmountPaise: paiseInputSchema.refine(
+    (v) => v >= 0n && v <= 100_000_000n,
+    'Penalty amount out of supported bounds.'
+  ),
   accountStatus: z.enum(['ACTIVE', 'DORMANT', 'OVERDRAWN', 'FROZEN', 'CLOSED']),
   roundingPolicy: z.enum(['HALF_EVEN', 'HALF_UP', 'TRUNCATE']),
   hasLegacyQuirk: z.boolean().default(false),
@@ -55,8 +71,8 @@ export async function listBatches(
         matchRatePercent: Number(
           (((b.matchedCount + b.authorizedVarianceCount) / Math.max(1, b.totalChecked)) * 100).toFixed(2)
         ),
-        totalLegacyPaise: paiseToNumber(b.totalLegacyPaise),
-        totalModernPaise: paiseToNumber(b.totalModernPaise),
+        totalLegacyPaise: serializePaise(b.totalLegacyPaise),
+        totalModernPaise: serializePaise(b.totalModernPaise),
         triggeredBy: b.triggeredBy,
         createdAt: b.createdAt,
       })),
@@ -137,11 +153,11 @@ export function simulateSingle(
   try {
     const parsed = singleSimSchema.parse(req.body);
     const result = simulateSingleAccountPayload({
-      principalPaise: BigInt(parsed.principalPaise),
+      principalPaise: parsed.principalPaise,
       annualRateBps: parsed.annualRateBps,
       accrualDays: parsed.accrualDays,
-      minBalancePaise: BigInt(parsed.minBalancePaise),
-      penaltyAmountPaise: BigInt(parsed.penaltyAmountPaise),
+      minBalancePaise: parsed.minBalancePaise,
+      penaltyAmountPaise: parsed.penaltyAmountPaise,
       accountStatus: parsed.accountStatus,
       roundingPolicy: parsed.roundingPolicy as RoundingMode,
       hasLegacyQuirk: parsed.hasLegacyQuirk,

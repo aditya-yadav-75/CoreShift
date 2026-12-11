@@ -45,8 +45,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [setThemePreference]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    let active = true;
+    apiFetch<{
+      user: User;
+      settings: UserSettings;
+      csrfToken: string;
+    }>('/api/auth/me')
+      .then((data) => {
+        if (!active) return;
+        setUser(data.user);
+        setSettings(data.settings);
+        setCsrfToken(data.csrfToken);
+        if (data.settings?.theme) {
+          setThemePreference(data.settings.theme);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setUser(null);
+        setSettings(null);
+        setCsrfToken(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [setThemePreference]);
 
   const login = useCallback(
     async (email: string, password: string, rememberMe: boolean) => {

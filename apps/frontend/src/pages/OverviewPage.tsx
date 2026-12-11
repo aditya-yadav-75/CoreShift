@@ -44,20 +44,14 @@ export function OverviewPage() {
 
   const [activeTab, setActiveTab] = useState<ActivityTab>('ALL');
   const [waveIndex, setWaveIndex] = useState(0);
-  const [period, setPeriod] = useState<'weekly' | 'monthly' | 'waves'>(
-    prefs.defaultChartRange
-  );
+  const [periodOverride, setPeriodOverride] = useState<'weekly' | 'monthly' | 'waves' | null>(null);
+  const period = periodOverride ?? prefs.defaultChartRange;
   const [chartMetric, setChartMetric] = useState<'matchRate' | 'discrepancyCount'>('matchRate');
-
-  useEffect(() => {
-    setPeriod(prefs.defaultChartRange);
-  }, [prefs.defaultChartRange]);
 
   const displayName = user?.name ?? 'Aditya';
 
   useEffect(() => {
     let mounted = true;
-    setLoading(true);
     apiFetch<OverviewResponse>(`/api/dashboard/overview?period=${period}`)
       .then((res) => {
         if (mounted) {
@@ -387,7 +381,7 @@ export function OverviewPage() {
             <select
               aria-label="Statistics period"
               value={period}
-              onChange={(e) => setPeriod(e.target.value as 'weekly' | 'monthly' | 'waves')}
+              onChange={(e) => setPeriodOverride(e.target.value as 'weekly' | 'monthly' | 'waves')}
               className="cs-input rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer"
             >
               <option value="weekly">Weekly</option>

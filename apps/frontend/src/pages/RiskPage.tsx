@@ -36,8 +36,23 @@ export function RiskPage() {
   }, []);
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    let active = true;
+    apiFetch<{
+      risks: RiskItem[];
+      knowledgeTasks: KnowledgeCaptureTask[];
+    }>('/api/risks')
+      .then((res) => {
+        if (!active) return;
+        setRisks(res.risks);
+        setKtTasks(res.knowledgeTasks);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleRiskStatus = async (id: number, status: string) => {
     await apiFetch(`/api/risks/${id}`, {

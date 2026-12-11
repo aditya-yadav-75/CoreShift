@@ -217,7 +217,15 @@ async function seed() {
     throw new Error('PROD-14 must have exactly 30 accounts.');
   }
 
+  // Guard against destructive reseeding in production unless explicitly authorized
+  if (env.nodeEnv === 'production' && process.env.ALLOW_PRODUCTION_SEED !== 'true') {
+    throw new Error(
+      'Refusing destructive database reseed in production without ALLOW_PRODUCTION_SEED=true.'
+    );
+  }
+
   // Clear existing transactional & catalog tables in dependency order for idempotency
+  await prisma.sequenceCounter.deleteMany();
   await prisma.notificationItem.deleteMany();
   await prisma.userSession.deleteMany();
   await prisma.reconciliationResult.deleteMany();

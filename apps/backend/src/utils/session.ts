@@ -14,6 +14,46 @@ export interface SessionPayload {
 export const SESSION_COOKIE_NAME = 'coreshift_session';
 export const CSRF_COOKIE_NAME = 'coreshift_csrf';
 
+export interface CookieAttributes {
+  httpOnly: boolean;
+  sameSite: 'lax' | 'strict' | 'none';
+  secure: boolean;
+  path: '/';
+  maxAge?: number;
+}
+
+export function getSessionCookieOptions(maxAgeMs: number): CookieAttributes {
+  return {
+    httpOnly: true,
+    sameSite: env.cookieSameSite,
+    secure: env.cookieSecure,
+    path: '/',
+    maxAge: maxAgeMs,
+  };
+}
+
+export function getCsrfCookieOptions(maxAgeMs?: number): CookieAttributes {
+  return {
+    httpOnly: false,
+    sameSite: env.cookieSameSite,
+    secure: env.cookieSecure,
+    path: '/',
+    ...(typeof maxAgeMs === 'number' ? { maxAge: maxAgeMs } : {}),
+  };
+}
+
+export function getClearCookieOptions(): {
+  sameSite: 'lax' | 'strict' | 'none';
+  secure: boolean;
+  path: '/';
+} {
+  return {
+    sameSite: env.cookieSameSite,
+    secure: env.cookieSecure,
+    path: '/',
+  };
+}
+
 function signHmac(data: string): string {
   return crypto
     .createHmac('sha256', env.sessionSecret)

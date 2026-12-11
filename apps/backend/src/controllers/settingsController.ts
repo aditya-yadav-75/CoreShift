@@ -10,8 +10,11 @@ import {
 import { env } from '../utils/env.js';
 import { prisma } from '../utils/prisma.js';
 import {
+  CSRF_COOKIE_NAME,
   SESSION_COOKIE_NAME,
   createSessionToken,
+  getClearCookieOptions,
+  getSessionCookieOptions,
 } from '../utils/session.js';
 
 const MAX_AVATAR_BYTES = 512 * 1024;
@@ -146,7 +149,7 @@ export async function getAllSettings(
       })),
       notifications,
       sessionSecurity: {
-        sessionCookie: 'coreshift_session (HTTP-Only, SameSite=Lax, HMAC-SHA256)',
+        sessionCookie: `coreshift_session (HTTP-Only, SameSite=${env.cookieSameSite}, ${env.cookieSecure ? 'Secure, ' : ''}HMAC-SHA256)`,
         csrfProtection: 'Double-submit X-CSRF-Token header + Origin validation',
         passwordHashing: 'bcrypt (10 salt rounds)',
         tokenExpiresAt: new Date(req.user.exp).toISOString(),
@@ -288,7 +291,7 @@ export async function changePassword(
           id: newSessionId,
           userId: user.id,
           userAgent: String(req.headers['user-agent'] ?? 'CoreShift Client').slice(0, 200),
-          ipAddress: String(req.ip ?? '127.0.0.1').slice(0, 64),
+          ipAddress: String(req.ip || 'unknown').slice(0, 64),
           expiresAt,
         },
       }),
@@ -301,13 +304,11 @@ export async function changePassword(
       targetRoute: '/settings',
     });
 
-    res.cookie(SESSION_COOKIE_NAME, freshToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: env.nodeEnv === 'production',
-      path: '/',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    res.cookie(
+      SESSION_COOKIE_NAME,
+      freshToken,
+      getSessionCookieOptions(7 * 24 * 60 * 60 * 1000)
+    );
 
     res.json({
       message: 'Password updated. All previous sessions have been invalidated.',
@@ -381,7 +382,9 @@ export async function logoutAllSessions(
       }),
     ]);
 
-    res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+    const clearOpts = getClearCookieOptions();
+    res.clearCookie(SESSION_COOKIE_NAME, clearOpts);
+    res.clearCookie(CSRF_COOKIE_NAME, clearOpts);
     res.json({ message: 'All active sessions have been signed out.' });
   } catch (err) {
     next(err);

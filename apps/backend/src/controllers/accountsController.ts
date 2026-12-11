@@ -2,9 +2,17 @@ import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { formatPaiseINR } from '../engines/money.js';
 import type { AuthenticatedRequest } from '../middleware/authMiddleware.js';
+import { HttpError } from '../middleware/errorHandler.js';
 import { CASE_STUDY_FACTS } from '../services/cocomoService.js';
 import { emitNotificationIfEnabled } from '../services/notificationService.js';
-import { paiseToNumber, prisma } from '../utils/prisma.js';
+import { prisma, serializePaise } from '../utils/prisma.js';
+
+const paiseInputSchema = z
+  .union([
+    z.string().trim().regex(/^-?\d+$/, 'Principal paise must be an integer string.'),
+    z.number().int(),
+  ])
+  .transform((val) => BigInt(val));
 
 const createAccountSchema = z.object({
   productId: z.number().int().positive(),
@@ -15,7 +23,10 @@ const createAccountSchema = z.object({
     .max(24)
     .regex(/^[A-Z0-9-]+$/, 'Account number must use uppercase letters, digits, or hyphens.'),
   holderLabel: z.string().trim().min(3).max(80),
-  principalPaise: z.number().int().min(-10_000_000_00).max(1_000_000_000_00),
+  principalPaise: paiseInputSchema.refine(
+    (v) => v >= -100_000_000_000n && v <= 10_000_000_000_000n,
+    'Principal out of supported bounds.'
+  ),
   accrualDays: z.number().int().min(1).max(366).default(30),
   status: z.enum(['ACTIVE', 'DORMANT', 'OVERDRAWN', 'FROZEN', 'CLOSED']).default('ACTIVE'),
   isBoundaryCase: z.boolean().default(false),
@@ -24,16 +35,24 @@ const createAccountSchema = z.object({
   legacyQuirkCode: z.string().max(60).nullable().optional(),
 });
 
-const updateDistributionsSchema = z.object({
-  distributions: z
-    .array(
-      z.object({
-        id: z.number().int().positive(),
-        aggregateAccountCount: z.number().int().min(1),
-      })
-    )
-    .length(14, 'All 14 product types must be included.'),
-});
+const updateDistributionsSchema = z
+  .object({
+    distributions: z
+      .array(
+        z.object({
+          id: z.number().int().positive(),
+          aggregateAccountCount: z.number().int().min(1),
+        })
+      )
+      .length(14, 'All 14 product types must be included.'),
+  })
+  .refine(
+    (data) => new Set(data.distributions.map((d) => d.id)).size === 14,
+    {
+      message: 'Duplicate product IDs are not permitted; all 14 unique products must be provided.',
+      path: ['distributions'],
+    }
+  );
 
 export async function listProducts(
   _req: Request,
@@ -78,9 +97,9 @@ export async function listProducts(
         quirkCount: p.accounts.filter((a) => a.hasLegacyQuirk).length,
         annualRateBps: p.annualRateBps,
         annualRatePercent: (p.annualRateBps / 100).toFixed(2),
-        minBalancePaise: paiseToNumber(p.minBalancePaise),
+        minBalancePaise: serializePaise(p.minBalancePaise),
         minBalanceFormatted: formatPaiseINR(p.minBalancePaise),
-        penaltyAmountPaise: paiseToNumber(p.penaltyAmountPaise),
+        penaltyAmountPaise: serializePaise(p.penaltyAmountPaise),
         penaltyAmountFormatted: formatPaiseINR(p.penaltyAmountPaise),
         penaltyRuleCode: p.penaltyRuleCode,
         roundingPolicy: p.roundingPolicy,
@@ -111,25 +130,41 @@ export async function updateProductDistributions(
       return;
     }
 
-    const p14 = await prisma.bankingProduct.findUnique({ where: { code: 'PROD-14' } });
-    const p14Entry = parsed.distributions.find((d) => d.id === p14?.id);
-    if (!p14Entry || p14Entry.aggregateAccountCount !== 30) {
-      res.status(400).json({
-        error: 'Case Study invariant: Product 14 must maintain exactly 30 accounts.',
+    await prisma.$transaction(async (tx) => {
+      const dbProducts = await tx.bankingProduct.findMany({
+        select: { id: true, code: true },
       });
-      return;
-    }
+      if (dbProducts.length !== CASE_STUDY_FACTS.productTypeCount) {
+        throw new HttpError(409, 'Database does not contain all 14 banking product types.');
+      }
 
-    await prisma.$transaction(
-      parsed.distributions.map((item) =>
-        prisma.bankingProduct.update({
+      const dbIdSet = new Set(dbProducts.map((p) => p.id));
+      for (const item of parsed.distributions) {
+        if (!dbIdSet.has(item.id)) {
+          throw new HttpError(400, `Unknown banking product ID: ${item.id}.`);
+        }
+      }
+
+      const p14 = dbProducts.find((p) => p.code === 'PROD-14');
+      const p14Entry = parsed.distributions.find((d) => d.id === p14?.id);
+      if (!p14Entry || p14Entry.aggregateAccountCount !== CASE_STUDY_FACTS.product14AccountCount) {
+        throw new HttpError(
+          400,
+          'Case Study invariant: Product 14 must maintain exactly 30 accounts.'
+        );
+      }
+
+      for (const item of parsed.distributions) {
+        await tx.bankingProduct.update({
           where: { id: item.id },
           data: { aggregateAccountCount: item.aggregateAccountCount },
-        })
-      )
-    );
+        });
+      }
+    });
 
-    res.json({ message: 'Product distributions updated while preserving 900,000 total and P14=30.' });
+    res.json({
+      message: 'Product distributions updated while preserving 900,000 total and P14=30.',
+    });
   } catch (err) {
     next(err);
   }
@@ -175,7 +210,7 @@ export async function listAccounts(
         productName: a.product.name,
         annualRateBps: a.product.annualRateBps,
         holderLabel: a.holderLabel,
-        principalPaise: paiseToNumber(a.principalPaise),
+        principalPaise: serializePaise(a.principalPaise),
         principalFormatted: formatPaiseINR(a.principalPaise),
         accrualDays: a.accrualDays,
         status: a.status,
@@ -221,7 +256,7 @@ export async function createSyntheticAccount(
         holderLabel: parsed.holderLabel.startsWith('SYNTH')
           ? parsed.holderLabel
           : `SYNTH-${parsed.holderLabel}`,
-        principalPaise: BigInt(parsed.principalPaise),
+        principalPaise: parsed.principalPaise,
         accrualDays: parsed.accrualDays,
         status: parsed.status,
         isBoundaryCase: parsed.isBoundaryCase,
@@ -248,7 +283,7 @@ export async function createSyntheticAccount(
         accountNumber: created.accountNumber,
         productCode: created.product.code,
         holderLabel: created.holderLabel,
-        principalPaise: paiseToNumber(created.principalPaise),
+        principalPaise: serializePaise(created.principalPaise),
         principalFormatted: formatPaiseINR(created.principalPaise),
         status: created.status,
       },

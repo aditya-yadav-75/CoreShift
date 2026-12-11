@@ -1,3 +1,15 @@
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '')
+  .trim()
+  .replace(/\/+$/, '');
+
+export function apiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${API_BASE_URL}${normalizedPath}`;
+}
+
 function getCookie(name: string): string | null {
   const match = document.cookie
     .split('; ')
@@ -9,6 +21,22 @@ let inMemoryCsrf: string | null = null;
 
 export function setCsrfToken(token: string | null) {
   inMemoryCsrf = token;
+}
+
+/**
+ * Parse a decimal INR string (e.g. "2934.60") into an exact integer-paisa string
+ * without IEEE-754 floating-point multiplication.
+ */
+export function parseRupeesToPaiseString(raw: string): string {
+  const trimmed = raw.trim() || '0';
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(trimmed);
+  if (!match) {
+    throw new Error('Please enter a valid monetary amount (up to 2 decimal places).');
+  }
+  const sign = match[1] === '-' ? -1n : 1n;
+  const rupees = BigInt(match[2] ?? '0');
+  const paise = BigInt((match[3] ?? '').padEnd(2, '0'));
+  return (sign * (rupees * 100n + paise)).toString();
 }
 
 export class ApiError extends Error {
@@ -43,7 +71,7 @@ export async function apiFetch<T>(
     }
   }
 
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     ...options,
     headers,
     credentials: 'include',
