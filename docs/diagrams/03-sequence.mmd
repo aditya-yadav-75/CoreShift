@@ -1,0 +1,25 @@
+sequenceDiagram
+    actor User as QA Lead / Architect
+    participant UI as React Workbench
+    participant API as Express Controller
+    participant DB as SQLite (Prisma)
+    participant LEG as Legacy COBOL Engine
+    participant MOD as Modern CoreShift Engine
+    participant REC as Reconciliation Comparator
+
+    User->>UI: Click "Run Comparison"
+    UI->>API: POST /api/parallel-run/execute (Cookie + X-CSRF-Token)
+    API->>DB: Fetch 14 Products & Synthetic Accounts (incl. 30 P14)
+    DB-->>API: Account Input DTOs (BigInt paise)
+    loop For each synthetic account
+        API->>LEG: calculateLegacyCobolOutput(input, simulateQuirks)
+        LEG-->>API: Legacy Interest, Penalty, EOD (paise)
+        API->>MOD: calculateModernCoreOutput(input)
+        MOD-->>API: Modern Interest, Penalty, EOD (paise)
+        API->>REC: Compare field-by-field (0p unexplained rule)
+        REC-->>API: MATCHED / AUTHORIZED_ROUNDING / MISMATCH
+    end
+    API->>DB: Persist ParallelRunBatch & ReconciliationResults
+    DB-->>API: Saved Batch Summary
+    API-->>UI: 201 Created (Batch KPIs & Row Diffs)
+    UI-->>User: Render 0-paisa parity & flagged discrepancies

@@ -1,0 +1,52 @@
+classDiagram
+    class BankingProduct {
+        +int id
+        +string code
+        +string name
+        +int aggregateAccountCount
+        +int annualRateBps
+        +bigint minBalancePaise
+        +bigint penaltyAmountPaise
+        +string roundingPolicy
+    }
+    class SyntheticAccount {
+        +int id
+        +string accountNumber
+        +bigint principalPaise
+        +int accrualDays
+        +string status
+        +bool isBoundaryCase
+        +bool hasLegacyQuirk
+        +string legacyQuirkCode
+    }
+    class LegacyCobolEngine {
+        +calculateLegacyCobolOutput(input, simulateQuirks) EngineOutput
+    }
+    class ModernCoreEngine {
+        +calculateModernCoreOutput(input) EngineOutput
+    }
+    class ReconciliationEngine {
+        +reconcileAccount(input, options) ReconciliationComparison
+    }
+    class ParallelRunBatch {
+        +string batchCode
+        +int totalChecked
+        +int matchedCount
+        +int mismatchCount
+        +bigint totalLegacyPaise
+        +bigint totalModernPaise
+    }
+    class ReconciliationResult {
+        +bigint diffInterestPaise
+        +bigint diffPenaltyPaise
+        +bigint diffEodPaise
+        +string status
+        +string errorCategory
+        +string explanation
+    }
+
+    BankingProduct "1" --> "*" SyntheticAccount : classifies
+    ReconciliationEngine --> LegacyCobolEngine : invokes
+    ReconciliationEngine --> ModernCoreEngine : invokes
+    ParallelRunBatch "1" --> "*" ReconciliationResult : records
+    SyntheticAccount "1" --> "*" ReconciliationResult : evaluated_in

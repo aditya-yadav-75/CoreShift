@@ -1,0 +1,11 @@
+flowchart LR
+    START["1989-2004 COBOL Monolith (1,200 KLOC)"] --> REV["Wave 0: Reverse Engineering & SME Interviews (2 Retiring)"]
+    REV --> GATE["Wave 1: Deploy Strangler-Fig Gateway (100% Traffic -> COBOL)"]
+    GATE --> SHADOW["Wave 2: Shadow Parallel Run (900k Stratified + 30 P14 Census)"]
+    SHADOW --> PARITY{"0-Paisa Unexplained Variance?"}
+    PARITY -- No --> PATCH["Fix Modern Rule / Log Defect"]
+    PATCH --> SHADOW
+    PARITY -- Yes --> SLICE["Wave 3: Incremental Cutover by Product Slice (02:00 AM IST)"]
+    SLICE --> VERIFY{"Post-Cutover Health OK?"}
+    VERIFY -- No --> ROLLBACK["Instant <5m Gateway Rollback to COBOL"]
+    VERIFY -- Yes --> RETIRE["Wave 4: Retire Strangled COBOL Modules (220 KLOC Target)"]

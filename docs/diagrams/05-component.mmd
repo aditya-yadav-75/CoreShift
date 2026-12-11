@@ -1,0 +1,33 @@
+flowchart TB
+    subgraph Frontend["apps/frontend (React + TypeScript + Vite)"]
+        AUTH_UI["Login & AuthContext"]
+        DASH_UI["DashboardShell & 8 Module Views"]
+        CHARTS["Recharts & Mermaid Viewer"]
+    end
+
+    subgraph Backend["apps/backend (Node.js + Express)"]
+        MW["Auth & CSRF Middleware"]
+        CTRL["REST Controllers & Zod Validation"]
+        LEG_ENG["Legacy Calculation Engine (COBOL Sim)"]
+        MOD_ENG["Modern Calculation Engine (Integer Paise)"]
+        REC_ENG["Reconciliation Comparator"]
+        COCOMO["COCOMO & QA Metrics Service"]
+    end
+
+    subgraph Data["database & docs"]
+        PRISMA["Prisma ORM"]
+        SQLITE[("SQLite (coreshift.db)")]
+        DOCS["docs/*.md & docs/diagrams/*.mmd"]
+    end
+
+    AUTH_UI --> MW
+    DASH_UI --> CTRL
+    CHARTS --> CTRL
+    MW --> CTRL
+    CTRL --> REC_ENG
+    CTRL --> COCOMO
+    CTRL --> DOCS
+    REC_ENG --> LEG_ENG
+    REC_ENG --> MOD_ENG
+    CTRL --> PRISMA
+    PRISMA --> SQLITE

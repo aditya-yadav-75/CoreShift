@@ -1,0 +1,15 @@
+flowchart LR
+    CLIENT["Branch & Instant-Payment Clients (UPI / IMPS / Web)"] --> GW["Strangler-Fig API Gateway & Traffic Router"]
+
+    subgraph ParallelNode["Parallel-Run Execution Cluster"]
+        GW -->|"Live / Shadow Mirror"| LEG_NODE["Legacy COBOL Mainframe (1,200 KLOC, 1989-2004)"]
+        GW -->|"Strangler Slice Routing"| MOD_NODE["Modern CoreShift Services (220 KLOC, Node/TS)"]
+        LEG_NODE -->|"EOD Output Stream"| COMP_BUS["Shadow Reconciliation Bus (0-Paisa Gate)"]
+        MOD_NODE -->|"EOD Output Stream"| COMP_BUS
+    end
+
+    subgraph Persistence["Storage & Audit Tier"]
+        LEG_NODE --> VSAM[("Legacy VSAM / DB2 Ledger")]
+        MOD_NODE --> MOD_DB[("Modern Relational Ledger (SQLite / Postgres)")]
+        COMP_BUS --> AUDIT_LOG[("Immutable Reconciliation & Audit Store")]
+    end

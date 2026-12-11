@@ -1,0 +1,34 @@
+{
+  "name": "coreshift",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CoreShift - Migrating a 1.2 Million-Line COBOL Core Banking System (Case Study No. 13, SEPM)",
+  "workspaces": [
+    "apps/backend",
+    "apps/frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c blue,black \"npm run dev --workspace=apps/backend\" \"npm run dev --workspace=apps/frontend\"",
+    "dev:backend": "npm run dev --workspace=apps/backend",
+    "dev:frontend": "npm run dev --workspace=apps/frontend",
+    "build": "npm run build --workspace=apps/backend && npm run build --workspace=apps/frontend",
+    "db:generate": "npx prisma generate --schema=database/schema.prisma",
+    "db:migrate": "npx prisma migrate dev --schema=database/schema.prisma",
+    "db:deploy": "npx prisma migrate deploy --schema=database/schema.prisma",
+    "db:seed": "npx tsx database/seed.ts",
+    "test": "npx vitest run",
+    "test:watch": "npx vitest"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "docx": "^9.16.2",
+    "pptxgenjs": "^4.0.1",
+    "prisma": "^6.6.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.6.0"
+  }
+}

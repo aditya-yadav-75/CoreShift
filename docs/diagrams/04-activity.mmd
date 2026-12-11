@@ -1,0 +1,14 @@
+flowchart TD
+    A(["Start Parallel-Run Wave"]) --> B["Load Stratified Accounts (P01-P13) + 100% Census of P14 (30 accounts)"]
+    B --> C["Execute Legacy COBOL Engine & Modern CoreShift Engine"]
+    C --> D{"Diff == 0 Paise across Interest, Penalty, EOD?"}
+    D -- Yes --> E["Mark MATCHED (Exact Parity)"]
+    D -- No --> F{"Diff == 1 Paisa & Authorized Rule RBI-RND-01 Active?"}
+    F -- Yes --> G["Mark AUTHORIZED_ROUNDING (Documented Waiver)"]
+    F -- No --> H["Flag MISMATCH & Classify Error Category"]
+    H --> I["Capture SME Rule / Patch Modern Domain Adapter"]
+    E --> J{"Zero Unexplained Mismatches in Wave?"}
+    G --> J
+    I --> A
+    J -- Yes --> K["Approve 02:00 AM Strangler Cutover"]
+    J -- No --> L["Block Cutover & Hold Legacy Routing"]

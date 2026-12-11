@@ -1,0 +1,32 @@
+flowchart LR
+    MA["Migration Architect"]
+    QA["QA & Reconciliation Lead"]
+    SME["Retiring COBOL SME (2 of 4)"]
+    AUD["Cooperative Audit Reviewer"]
+
+    subgraph CoreShift["CoreShift Migration Workbench"]
+        UC1(["Authenticate & Manage Session"])
+        UC2(["View Migration Overview & KPIs"])
+        UC3(["Configure 14 Products & P14 Census"])
+        UC4(["Execute Dual-Engine Parallel Run"])
+        UC5(["Inspect 1-Paisa Mismatches & Export"])
+        UC6(["Compute COCOMO Effort & Staffing"])
+        UC7(["Track QA Metrics & Defect Removal"])
+        UC8(["Manage RMMM Risks & SME Handover"])
+        UC9(["Review Cutover Runbook & Architecture"])
+    end
+
+    MA --> UC1
+    MA --> UC2
+    MA --> UC6
+    MA --> UC8
+    MA --> UC9
+    QA --> UC1
+    QA --> UC3
+    QA --> UC4
+    QA --> UC5
+    QA --> UC7
+    SME --> UC8
+    AUD --> UC5
+    AUD --> UC7
+    AUD --> UC9
